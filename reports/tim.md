@@ -116,7 +116,7 @@ Validasi otomatis dijalankan setiap kali `python pipeline.py` dieksekusi melalui
 - **Ringkasan validasi:** **17 aturan, 16 LOLOS, 0 GAGAL, 1 PERINGATAN** (peringatan `deteksi_anomali_2020` pada Silver yang sengaja dipertahankan sebelum koreksi Gold agar lineage nilai asal tetap terjaga; K-045).
 - **Pemeriksaan Skema Minimal Silver:** `python -m src.common.skema data/silver/silver.parquet` menghasilkan **`LOLOS 3,940 baris, 5 seri, 39 wilayah, 4 berkas sumber`**.
 - **Verifikasi Basis Data DuckDB:** `src/gold/muat_sql.py` memuat 6 tabel (`seri=8`, `silver=3940`, `gold_panel=2616`, `gold_nasional=184`, `rekonsiliasi=36`, `dokumen_mentah=9`) ke `data/gold/gudang.duckdb` (4,73 MB) dengan kunci primer yang menolak sisipan duplikat (`ConstraintException`).
-- **Waktu eksekusi dari nol (uji klon bersih):** Pada pengujian dari klon bersih di direktori terpisah (Windows AMD64, Python 3.15.0), pengunduhan `python unduh_data.py --kasus 20` selesai dalam **1,3 detik** dan `python pipeline.py` selesai dalam **~6,3 detik** (jauh di bawah batas 15 menit). *Angka waktu final dari klon bersih mutakhir diperbarui setelah commit laporan ini.*
+- **Waktu eksekusi dari nol (uji klon bersih):** Pada pengujian penuh dari klon bersih di direktori terpisah (`venv` baru + `pip install -r requirements.txt`, Windows AMD64, Python 3.15.0), `python unduh_data.py --kasus 20` selesai dalam **1,1 detik**, `python pipeline.py` selesai dalam **7,8 detik**, dan seluruh rangkaian hingga `python -m src.common.skema data/silver/silver.parquet` selesai dalam **9,9 detik** (jauh di bawah batas 15 menit).
 
 ### Perintah reproduksi
 
