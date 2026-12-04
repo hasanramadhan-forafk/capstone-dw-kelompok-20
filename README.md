@@ -1,87 +1,146 @@
-# Capstone Data Wrangling — starter tim
+# Capstone Data Wrangling — Kasus 20: Hutan, Lahan, dan Lingkungan
 
-Template repositori tim untuk **Capstone Data Wrangling: Indikator SDG Indonesia dari Banyak Sumber**
-(Program Studi Sains Data ITERA, Data Science Workbench). Satu tim = satu repositori yang dibuat
-dari template ini.
+**Tim MBG : Memang Banyak tuGas** — Program Studi Sains Data ITERA (Data Science Workbench, Semester Ganjil 2026).
 
-Setiap tim mengerjakan **satu kasus** dari 23 kasus. Nomor kasus, seri yang dipakai, dan tautan
-dataset tercatat di kartu *Kasus tim* pada Papan Tim Workbench. Data berasal dari BPS, BNPB,
-World Bank (WDI), WHO GHO, dan ILOSTAT, persis seperti diunduh dari sumbernya pada 17–20 Oktober
-2026 (lapis Bronze). Tugas tim adalah membangun pipeline yang dapat diulang dari data mentah sampai
-tabel Silver (rapi, ber-provenans) dan Gold (panel siap analisis), lalu memvalidasi dan
-mendokumentasikannya.
+Repositori ini membangun *pipeline* data yang dapat direproduksi dari data mentah multi-sumber (**Bronze**) menjadi tabel **Silver** yang terstandardisasi dan ber-provenans, tabel **Gold** siap analisis (panel provinsi panjang/lebar, tabel nasional, rekonsiliasi), basis data relasional **DuckDB**, hingga validasi otomatis untuk **Kasus 20: Hutan, lahan, dan lingkungan**.
 
-## Mulai
+---
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python unduh_data.py --kasus <N>        # N = nomor di kartu Kasus tim
-```
+## Pertanyaan yang Dijawab
 
-`unduh_data.py` mengisi `data/raw/` dan memeriksa sha256 setiap berkas terhadap
-`data/raw/MANIFEST.csv`. Baca `data/KASUS.md`: seri utama, pembanding, dan hal yang perlu
-diperhatikan untuk kasus Anda. `data/raw/` tidak di-commit; anggota lain cukup mengunduh ulang.
+1. Bagaimana kondisi dan tren indikator hutan, lahan kritis, status kawasan hutan, dan enam komponen Indeks Kualitas Lingkungan Hidup (IKLH) di **38 provinsi Indonesia**?
+2. Masalah kualitas data apa saja yang terdapat pada data mentah (sel kosong struktural akibat pemekaran wilayah, galat input, patahan seri, perbedaan satuan, hingga salah kode SDG pada katalog), dan bagaimana menanganinya secara teraudit tanpa mengarang angka?
+3. Bagaimana perbandingan seri nasional BPS/KLHK dengan seri pembanding internasional World Bank (WDI/FAO), serta apa penyebab selisih antar-sumber?
 
-## Struktur
+---
+
+## Sumber Data (Bronze)
+
+Seluruh data mentah berjumlah **13 berkas** yang diverifikasi integritasnya menggunakan hash SHA-256 terhadap `data/raw/MANIFEST.csv`:
+
+| Sumber | Snapshot | Seri / Isi | Format Mentah |
+|---|---|---|---|
+| **BPS** (Badan Pusat Statistik / KLHK) | 17 Oktober 2026 | • `tabel:sdg15_tutupan_hutan:luas_ribu_ha` (luas penutupan lahan, ribu ha)<br>• `tabel:sdg15_tutupan_hutan:persen` (persentase tutupan hutan)<br>• `var1304` (luas penutupan lahan menurut status kawasan)<br>• `var588` (luas lahan kritis & sangat kritis)<br>• `var2532` (6 komponen Indeks Kualitas Lingkungan Hidup / IKLH) | 4 CSV, 4 JSON WebAPI/HTML statis, 1 `manifest_asal.json` |
+| **World Bank (WDI)** | 20 Oktober 2026 | • `AG.LND.FRST.K2` (Forest area, km²)<br>• `AG.LND.FRST.ZS` (Forest area, % of land area)<br>• `EN.ATM.PM25.MC.M3` (PM2.5 air pollution, µg/m³) | 1 JSON data Indonesia (`kelompok-01-hal-01.json`), 3 JSON metadata |
+
+---
+
+## Alur Pipeline (Bronze → Silver → Gold → SQL → Rekonsiliasi → Validasi)
+
+Seluruh alur dieksekusi dalam satu perintah `python pipeline.py`:
 
 ```text
-unduh_data.py          milik starter — unduh paket kasus dari Release dan periksa sha256
-pipeline.py            satu perintah reproduksi: ekstraksi -> silver -> gold -> validasi
-src/common/            milik starter — jangan diubah: manifest (lineage sha256), skema (pemeriksa Silver),
-                       hasil (results/<nim>/metrics.json untuk bukti artefak di Workbench)
-src/ekstraksi/         tahap 1: pembaca tiap format
-src/silver/            tahap 2–4: profil, pembersihan, penyeragaman
-src/gold/              tahap 4–6: reshape panel, integrasi pembanding, penyimpanan SQL
-src/skala/             tahap 7: arsip WDI 142 rilis (buat sendiri)
-src/validasi/          tahap 8: skema pandera/Great Expectations
-data/silver/, data/gold/   keluaran (boleh di-commit bila < 20 MB)
-log-keputusan.csv      setiap keputusan wrangling: apa, alternatif yang ditolak, alasan, dampak baris
-docs/data-dictionary.md    kamus data Silver dan Gold
-results/<nim>/metrics.json   angka hasil komponen Anda: python -m src.common.hasil <nim> nama=angka ...
-reports/tim.md, reports/individu/<nim>.md, AI_LOG.md
+Bronze (data/raw/, 13 berkas + verifikasi MANIFEST SHA-256)
+  │
+  ▼  1. Ekstraksi (src/ekstraksi/)
+     Membaca berkas BPS & WDI beserta metadata lineage (_berkas_raw, _sha256_raw)
+  │
+  ▼  2. Silver (src/silver/) ──▶ data/silver/silver.parquet (3.940 baris BPS, 5 seri)
+     Penyeragaman skema, satuan (hektar -> ribu_hektar), wilayah (38 provinsi 2025 + 9999),
+     kode rincian baku, serta audit profil/kelengkapan/klasifikasi anomali (src/analisis/)
+  │
+  ▼  3. Gold (src/gold/pilih.py, lebar.py, nasional.py)
+     • data/gold/panel.parquet & panel_provinsi.parquet (2.616 baris, 12 indikator, penanda kualitas terbawa)
+     • data/gold/panel_lebar.parquet (474 baris provinsi × tahun) & kamus_indikator.parquet
+     • data/gold/nasional.parquet (184 baris nasional BPS + WDI, 8 seri, tahun 1990–2025)
+  │
+  ▼  4. Penyimpanan SQL (src/gold/muat_sql.py) ──▶ data/gold/gudang.duckdb
+     Memuat tabel relasional (seri, silver, gold_panel, gold_nasional, rekonsiliasi)
+     dengan Primary Key, Foreign Key, CHECK constraint, dan tabel dokumen_mentah (9 JSON)
+  │
+  ▼  5. Rekonsiliasi (src/gold/rekonsiliasi.py) ──▶ data/gold/rekonsiliasi.parquet (36 baris)
+     Menyandingkan 4 pasangan (P1–P4), menghitung selisih (utama − pembanding) & selisih relatif,
+     serta melabeli setiap baris dengan kategori baku dan penjelasannya
+  │
+  ▼  6. Validasi Otomatis (src/validasi/) ──▶ reports/validasi.md
+     Menjalankan 17 aturan keras & peringatan pada Silver (9 aturan) dan Gold (8 aturan)
 ```
 
-## Tahapan
+---
 
-| Tahap | Pertemuan | Keluaran minimal |
-|---|---|---|
-| 1. Ekstraksi | X | Pembaca CSV, JSON, XLSX, SDMX; opsional tarik ulang lewat API dan bandingkan dengan snapshot |
-| 2. Profil dan anomali | II–III | Statistik deskriptif, boxplot, z-score/IQR per seri |
-| 3. Pembersihan | IV–VI | Strategi missing, penanganan outlier dan patahan seri, deduplikasi, format periode dan wilayah |
-| 4. Transformasi | VII, IX | Normalisasi/standarisasi, encoding rincian, reshape ke panel |
-| 5. Penyimpanan | XI | Silver dan Gold di SQL; mentah sebagai dokumen; alasan pilihannya |
-| 6. Integrasi | XII | Seri utama + pembanding nasional; selisih dijelaskan, bukan dihapus |
-| 7. Skala | XIII | `python unduh_data.py --arsip-wdi`; revisi seri pembanding antar-142 rilis; pandas vs DuckDB/Dask |
-| 8. Dokumentasi dan validasi | XIV–XV | Lineage ke berkas mentah, data dictionary, skema validasi otomatis |
+## Temuan Utama
 
-## Yang dibakukan untuk semua tim
+- **Galat input blok tahun 2020 tertukar antarprovinsi:** Ditemukan 25 provinsi pada tabel tutupan hutan tahun 2020 memiliki nilai hutan/non-hutan/persen yang bergeser antarprovinsi. Hal ini dibuktikan secara matematis lewat siklus tertutup (`hutan + non_hutan = total` dan `persen = luas / total`) dan dikoreksi di Gold sambil menyimpan `nilai_asal` (**103 perbaikan galat** diterapkan di panel, penanda terbawa tanpa menghilangkan nilai asli).
+- **Celah panel didominasi alasan struktural, bukan *missing* murni:** Dari 4.370 sel grid (38 provinsi × periode terbit × rincian BPS), terdapat 545 sel kosong yang terdiri atas **334 `belum_ada`** (pemekaran Kalimantan Utara dan 4 provinsi baru Papua), **156 `di_luar_cakupan`** (komponen air laut/gambut pada provinsi tanpa wilayah laut/gambut), **50 `digabung_induk`** (Kaltara digabung dengan Kaltim di rilis BPS), dan hanya **5 sel `missing`** sebenarnya.
+- **Koreksi katalog SDG:** `var1304` pada katalog sumber tercatat sebagai SDG 15.3.1 padahal mengukur tutupan kawasan hutan (15.1.1); `var2532` (IKLH 6 komponen) tercatat 11.6.2 padahal 11.6.2 hanya spesifik kualitas udara perkotaan (dirujuk ke Tujuan 15).
+- **Rekonsiliasi BPS vs WDI tetap menampilkan selisih apa adanya:**
+  - **P1 (Luas hutan: BPS vs WDI `AG.LND.FRST.K2`)** & **P2 (Persen hutan: BPS vs WDI `AG.LND.FRST.ZS`)**: setelah satuan diseragamkan (`1 km² = 0,1 ribu ha`), median selisih relatif masing-masing **0,38%** (rentang −1,91% s.d. +0,51%) dan **0,83%** (rentang −1,94% s.d. +1,23%), berstatus **definisi berbeda** (kelas tutupan lahan berhutan KLHK vs kriteria kanopi FAO ≥ 5 m tanpa perkebunan; penyebut luas penutupan lahan vs luas daratan).
+  - **P3 (IKU `var2532` vs PM2.5 `EN.ATM.PM25.MC.M3`)**: pasangan konteks karena arah skalanya berlawanan (IKU tinggi = baik, PM2.5 tinggi = buruk).
+  - **P4 (Kawasan hutan `var1304` vs tabel statis tutupan hutan)**: keduanya bersumber dari rekalkulasi KLHK sehingga pada 6 tahun yang beririsan (2014–2018, 2023) selisihnya **0,00** (*tidak berselisih*).
+- **Validasi menyeluruh:** Dari 17 aturan validasi (9 Silver, 8 Gold & rekonsiliasi), **16 aturan LOLOS**, **0 GAGAL**, dan **1 PERINGATAN** terduga (deteksi anomali 2020 pada data Silver sebelum koreksi Gold).
 
-- **Skema minimal Silver** (`src/common/skema.py`): `sumber, seri_kode, wilayah_kode, nama_wilayah,
-  periode, jenis_periode, rincian, nilai, satuan, _berkas_raw, _sha256_raw`. Kunci unik:
-  sumber + seri + wilayah + periode + rincian + berkas. Periksa dengan
-  `python -m src.common.skema data/silver/silver.parquet`.
-- **Wilayah**: `wilayah_kode` 9999 = Indonesia; provinsi = kode dua digit BPS x 100 (1100 = Aceh),
-  susunan 38 provinsi tahun 2025. Aturan pemetaan provinsi pemekaran ditulis di `log-keputusan.csv`.
-- **Periode**: `2020` (tahun), `2020-S1` (semester), `2020-Q3` (triwulan), `2020-07` (bulan).
-- **Lineage**: `_sha256_raw` diambil dari `src.common.manifest.sha256_raw`, tidak ditulis tangan.
-- **Satu perintah**: `python pipeline.py` dari `data/raw/` yang baru diunduh harus menghasilkan
-  ulang Silver dan Gold yang di-commit.
+---
 
-## Pembagian peran yang disarankan
+## Struktur Folder
 
-Satu anggota memiliki satu komponen dan bertanggung jawab atas keputusannya di log; laporan tim
-mengintegrasikan semuanya. Sesuaikan dengan parameter capstone di Workbench.
+```text
+unduh_data.py              unduh paket data mentah Kasus 20 dan verifikasi sha256
+pipeline.py                satu perintah reproduksi: ekstraksi -> silver -> gold -> validasi
+requirements.txt           daftar dependensi Python yang dipatok
+log-keputusan.csv          log audit seluruh keputusan wrangling (K-001 s.d. K-045)
+AI_LOG.md                  catatan jujur pemakaian alat AI oleh seluruh anggota tim
+src/
+  common/                  skema minimal Silver, manifest sha256, dan pencatat metrik
+  ekstraksi/               pembaca sumber mentah (BPS CSV/JSON/HTML, WDI JSON)
+  analisis/                profil seri, grid kelengkapan panel, klasifikasi anomali
+  silver/                  transformasi dan standardisasi ke Silver
+  gold/                    pemilihan Gold, panel lebar, nasional, SQL DuckDB, rekonsiliasi
+  validasi/                9 aturan Silver + 8 aturan Gold & rekonsiliasi
+data/
+  silver/                  tabel Silver tervalidasi (silver.parquet, silver_bersih.parquet)
+  gold/                    tabel Gold (panel, panel_lebar, nasional, rekonsiliasi, kamus_indikator)
+docs/data-dictionary.md    kamus data Silver dan seluruh tabel Gold + contoh lineage
+reports/
+  tim.md                   laporan akhir tim (6 bagian)
+  individu/<nim>.md        laporan perorangan masing-masing anggota tim
+  validasi.md              hasil otomatis 17 aturan validasi
+  basis-data.md            perbandingan DuckDB relasional vs dokumen JSON
+  rekonsiliasi.md          rincian 36 baris tabel rekonsiliasi P1–P4
+results/<nim>/metrics.json bukti metrik terverifikasi tiap anggota
+sprint/                    catatan kerja dan Sprint Goal tiap sprint
+```
 
-| Komponen | Isi |
-|---|---|
-| Ekstraksi dan lineage | tahap 1, `_berkas_raw`/`_sha256_raw`, tarik ulang API |
-| Pembersihan | tahap 2–3: missing, outlier, patahan seri, duplikat |
-| Transformasi dan panel | tahap 4: format, encoding, reshape, normalisasi |
-| Integrasi dan penyimpanan | tahap 5–7: SQL, pembanding nasional, arsip WDI |
-| Validasi dan dokumentasi | tahap 8: skema validasi, data dictionary, README |
+---
+
+## Anggota Tim
+
+| Nama | NIM | Komponen | Tugas Sampingan |
+|---|---|---|---|
+| Hasan Nur Ramadhan | `124450013` | Validasi dan dokumentasi | Koordinator |
+| Dwi Rahma Fitriani | `124450084` | Ekstraksi dan lineage | Penjaga Data & Evaluasi |
+| Farhanah Hadaya Fatin | `124450026` | Transformasi dan panel | Reproduksi & Demo |
+| Melva Shaprina Febrianti | `124450087` | Integrasi, penyimpanan, dan skala | Analis Utama |
+| Raisya Izzati Harira | `124450122` | Profil dan pembersihan | Integrator |
+
+---
+
+## Tautan Laporan dan Dokumentasi
+
+- **Laporan Akhir Tim:** [`reports/tim.md`](reports/tim.md)
+- **Laporan Perorangan:** [`reports/individu/`](reports/individu/) (`124450013.md`, dan masing-masing anggota)
+- **Log Pemakaian AI:** [`AI_LOG.md`](AI_LOG.md)
+- **Log Keputusan Wrangling:** [`log-keputusan.csv`](log-keputusan.csv)
+- **Kamus Data (Silver & Gold):** [`docs/data-dictionary.md`](docs/data-dictionary.md)
+- **Hasil Validasi Otomatis:** [`reports/validasi.md`](reports/validasi.md)
+- **Laporan Basis Data SQL & Rekonsiliasi:** [`reports/basis-data.md`](reports/basis-data.md), [`reports/rekonsiliasi.md`](reports/rekonsiliasi.md), [`reports/panel-gold.md`](reports/panel-gold.md)
+
+---
+
+## Cara menjalankan ulang
+
+Jalankan perintah berikut dari direktori kosong (klon bersih) untuk mengunduh data mentah, membangun ulang seluruh tabel Silver, Gold, basis data DuckDB, dan memverifikasi skema secara otomatis:
+
+```bash
+git clone https://github.com/hasanramadhan-forafk/capstone-dw-kelompok-20.git && cd capstone-dw-kelompok-20
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python unduh_data.py --kasus 20
+python pipeline.py
+python -m src.common.skema data/silver/silver.parquet
+```
+
+---
 
 ## Lisensi
 
-Kode starter: MIT. Data: lihat `data/LISENSI.md` setelah mengunduh; basis data turunan yang
-diterbitkan memakai ODbL 1.0 dengan atribusi BPS, BNPB, World Bank, WHO, dan ILO.
+Kode starter berlisensi MIT (`LICENSE`). Data mentah dan basis data turunan tunduk pada ketentuan sumber (BPS, World Bank WDI) dengan lisensi ODbL 1.0 setelah pengunduhan (`data/LISENSI.md`).

@@ -92,19 +92,19 @@ Dokumen ini mendokumentasikan skema, tipe data, satuan, definisi, serta silsilah
 | `nilai_pembanding`| `float64` | Nilai dari seri pembanding internasional. |
 | `selisih` | `float64` | Hasil perhitungan: $\text{nilai\_utama} - \text{nilai\_pembanding}$. |
 | `persen_selisih` | `float64` | Persentase deviasi terhadap seri pembanding: $(\text{selisih} / \text{nilai\_pembanding}) \times 100\%$. |
-| `kategori` | `string` | Klasifikasi penyebab selisih baku (misal: `definisi_berbeda`, `metodologi_berbeda`, `vintage_berbeda`, `identik`). |
+| `kategori` | `string` | Klasifikasi penyebab selisih baku (`definisi berbeda`, `metode berbeda`, `vintage berbeda`, `cakupan berbeda`, `belum terjelaskan`, `tanpa pasangan`, `tidak berselisih`). |
 | `penjelasan` | `string` | Narasi argumentatif mengenai latar belakang penyebab timbulnya selisih data. |
 
 ---
 
 ## 5. Ringkasan Pasangan Rekonsiliasi (Kasus 20)
 
-| ID Pasangan | Seri Utama (BPS/Nasional) | Seri Pembanding (WDI) | Jenis | Kategori Dugaan Selisih | Alasan Keterbandingan |
+| ID Pasangan | Seri Utama (BPS/Nasional) | Seri Pembanding (WDI/BPS) | Jenis | Kategori Baku | Alasan Keterbandingan |
 |:---:|---|---|:---:|---|---|
-| **P1** | `tabel:sdg15_tutupan_hutan:luas_ribu_ha` [tutupan=hutan] | `AG.LND.FRST.K2` | `selisih` | `definisi_berbeda` | KLHK memakai citra satelit tutupan hutan, sedangkan FAO (WDI) memakai definisi kanopi pohon $\ge 5$m tanpa perkebunan sawit. Faktor konversi: 1 ribu ha = 10 km². |
-| **P2** | `tabel:sdg15_tutupan_hutan:persen` [tutupan=hutan] | `AG.LND.FRST.ZS` | `selisih` | `metodologi_berbeda` | BPS menghitung persentase terhadap total tutupan daratan provinsi, WDI menghitung terhadap total luas daratan (*land area*). |
-| **P3** | `var1304` [kawasan=kawasan_hutan] | `tabel:sdg15_tutupan_hutan:luas_ribu_ha` [tutupan=hutan] | `selisih` | `definisi_berbeda` | Penutupan hutan di dalam kawasan hutan negara vs total penutupan hutan daratan nasional. |
-| **P4** | `var2532` [komponen=iku] | `EN.ATM.PM25.MC.M3` | `konteks` | `tidak_dapat_dibandingkan` | IKU adalah indeks komposit kualitas udara (skala 0–100), sedangkan WDI mengukur konsentrasi partikulat debu halus PM2.5 ($\mu g/m^3$). |
+| **P1** | `tabel:sdg15_tutupan_hutan:luas_ribu_ha` [tutupan=hutan] | `AG.LND.FRST.K2` | `selisih` | `definisi berbeda` | KLHK memakai kelas penutupan lahan hutan, sedangkan FAO (WDI) memakai definisi pohon $\ge 5$m tanpa perkebunan. Faktor konversi: 1 km² = 0,1 ribu ha. |
+| **P2** | `tabel:sdg15_tutupan_hutan:persen` [tutupan=hutan] | `AG.LND.FRST.ZS` | `selisih` | `definisi berbeda` | BPS menghitung persentase terhadap total penutupan lahan provinsi, WDI menghitung terhadap luas daratan (*land area*). |
+| **P3** | `var2532` [komponen=iku] | `EN.ATM.PM25.MC.M3` | `konteks` | `definisi berbeda` | Arah berlawanan: IKU tinggi = udara baik (skala 0–100), sedangkan PM2.5 tinggi = udara buruk ($\mu g/m^3$). |
+| **P4** | `var1304` [total] | `tabel:sdg15_tutupan_hutan:luas_ribu_ha` [total] | `selisih` | `belum terjelaskan` (baris berpasangan bernilai `tidak berselisih`) | Kedua tabel bersumber dari rekalkulasi KLHK; total kawasan hutan sama dengan total tutupan lahan pada tahun beririsan (2014–2018, 2023). |
 
 ---
 
