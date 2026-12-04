@@ -42,7 +42,7 @@ def baca_json_bps(nama_file):
     if 'data' in data_json and isinstance(data_json['data'], dict) and 'table' in data_json['data']:
         html_unescaped = html.unescape(data_json['data']['table'])
         with contextlib.redirect_stdout(io.StringIO()):
-            df = pd.read_html(html_unescaped)[0]
+            df = pd.read_html(io.StringIO(html_unescaped))[0]
             
         df.columns = df.iloc[0]
         df = df[1:].reset_index(drop=True)
